@@ -11,13 +11,15 @@ set -u
 
 PORT="${PORT:-8787}"
 PGDATA="/app/pgdata"
+PGLOG="/app/pgdata/server.log"
 PGUSER="artex"
 PGPW="artexpw"
 PGDB="artex"
 PGBIN="/usr/lib/postgresql/15/bin"
 
-mkdir -p /app/data /app/keys /app/pgdata
+mkdir -p /app/data /app/keys /app/pgdata /var/run/postgresql
 chmod 0700 /app/keys 2>/dev/null || true
+chown postgres:postgres /app/pgdata /var/run/postgresql
 
 # ------------------------------------------------------------- postgres ---
 if [ ! -f "$PGDATA/PG_VERSION" ]; then
@@ -40,11 +42,10 @@ unix_socket_directories = '/var/run/postgresql'
 PGCONF
 fi
 
-mkdir -p /var/run/postgresql && chown postgres:postgres /var/run/postgresql
 echo "[audn] starting postgres" >&2
-su -s /bin/sh postgres -c "$PGBIN/pg_ctl -D '$PGDATA' -l /app/data/pg.log -w start" >&2 || {
+su -s /bin/sh postgres -c "$PGBIN/pg_ctl -D '$PGDATA' -l '$PGLOG' -w start" >&2 || {
   echo "[audn] postgres failed to start" >&2
-  tail -n 50 /app/data/pg.log >&2 || true
+  tail -n 50 "$PGLOG" >&2 || true
   exit 1
 }
 
@@ -87,8 +88,8 @@ ARTEX_PID=$!
           | tail -n 1 | sed 's/.*: //')
     if [ -n "${tok:-}" ]; then
       pw="${ARTEX_ADMIN_PASSWORD:-ArtexSandbox2024!}"
-      code=$(printf '{"password":"%s","setup_token":"%s"}' "$pw" "$tok" > /tmp/init.json; \
-             curl -sS -o /app/data/init.json -w '%{http_code}' \
+      printf '{"password":"%s","setup_token":"%s"}' "$pw" "$tok" > /tmp/init.json
+      code=$(curl -sS -o /app/data/init.json -w '%{http_code}' \
                   -X POST "http://127.0.0.1:${PORT}/api/auth/init" \
                   -H 'Content-Type: application/json' \
                   --data-binary @/tmp/init.json 2>/dev/null || echo 000)
